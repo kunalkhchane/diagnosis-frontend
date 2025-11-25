@@ -367,36 +367,166 @@ $.expr[':'].contains = function(a, i, m) {
 <!-- Compiled and minified JavaScript -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/materialize/1.0.0/js/materialize.min.js"></script>
 <script>
-    let base64Image;
+    // Configuration
+// let API_URL = 'http://localhost:8000';
+let base64Image = null;
+
+// Check if user is logged in
+function checkAuth() {
+    const userId = sessionStorage.getItem('user_id');
+    if (!userId) {
+        window.location.href = 'signin.html';
+    }
+}
+
+// Setup signout functionality
+function setupSignout() {
+    const signoutBtns = document.querySelectorAll('a[href="#"]');
+    signoutBtns.forEach(btn => {
+        if (btn.textContent.includes('SIGNOUT')) {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                sessionStorage.clear();
+                M.toast({html: 'Signed out successfully', classes: 'green'});
+                setTimeout(() => {
+                    window.location.href = 'index.html';
+                }, 1500);
+            });
+        }
+    });
+}
+
+// Initialize when DOM is loaded
+document.addEventListener('DOMContentLoaded', function() {
+    // Check authentication
+    checkAuth();
+    
+    // Setup signout
+    setupSignout();
+    
+    // Initialize Materialize components
+    $('.parallax').parallax();
+    $('.collapsible').collapsible();
+    
+    // Image selector handler
     $("#image-selector").change(function() {
         let reader = new FileReader();
         reader.onload = function(e) {
             let dataURL = reader.result;
             $('#selected-image').attr("src", dataURL);
-            base64Image = dataURL.replace("data:image/jpeg;base64,","");
-            console.log(base64Image);
+            
+            // Remove the data:image/jpeg;base64, prefix for API
+            base64Image = dataURL.split(',')[1];
+            
+            console.log("✅ Image loaded successfully");
+            
+            // Enable predict button
+            $("#predict-button").prop('disabled', false);
         }
+        
+        reader.onerror = function() {
+            M.toast({html: 'Error reading image file', classes: 'red'});
+        }
+        
         reader.readAsDataURL($("#image-selector")[0].files[0]);
+        
+        // Clear previous predictions
         $("#dr-prediction").text("");
         $("#nodr-prediction").text("");
     });
     
-    $("#predict-button").click(function(event){
-        let message = {
-            image: base64Image
+    // Predict button handler
+    $("#predict-button").click(async function(event) {
+        event.preventDefault();
+        
+        if (!base64Image) {
+            M.toast({html: 'Please select an image first', classes: 'red'});
+            return;
         }
-        console.log(message);
-        $.post("http://localhost:5000/predict", JSON.stringify(message),function(response){
-            $("#dr-prediction").text(response.prediction.dr.toFixed(6));
-            $("#nodr-prediction").text(response.prediction.nodr.toFixed(6));
-            console.log(response);
-        });
+        
+        // Show loading state
+        const $button = $(this);
+        $button.prop('disabled', true).text('Analyzing...');
+        
+        // Clear previous results
+        $("#dr-prediction").text("Processing...");
+        $("#nodr-prediction").text("Processing...");
+        
+        try {
+            const response = await fetch(`${API_URL}/predict`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    image: base64Image
+                })
+            });
+            
+            const data = await response.json();
+            
+            if (response.ok) {
+                // Display predictions as percentages
+                const drPercentage = (data.prediction.dr * 100).toFixed(2);
+                const nodrPercentage = (data.prediction.nodr * 100).toFixed(2);
+                
+                $("#dr-prediction").text(drPercentage + '%');
+                $("#nodr-prediction").text(nodrPercentage + '%');
+                
+                // Visual feedback based on result
+                if (data.prediction.dr > 0.5) {
+                    M.toast({
+                        html: `⚠️ Diabetic Retinopathy detected with ${drPercentage}% confidence. Please consult a doctor.`, 
+                        classes: 'orange darken-2',
+                        displayLength: 6000
+                    });
+                    
+                    // Highlight DR result
+                    $("#dr-prediction").parent().addClass('red-text text-darken-2');
+                    $("#nodr-prediction").parent().removeClass('green-text');
+                } else {
+                    M.toast({
+                        html: `✅ No signs of Diabetic Retinopathy detected (${nodrPercentage}% confidence).`, 
+                        classes: 'green',
+                        displayLength: 6000
+                    });
+                    
+                    // Highlight No-DR result
+                    $("#nodr-prediction").parent().addClass('green-text');
+                    $("#dr-prediction").parent().removeClass('red-text');
+                }
+                
+                console.log("Prediction result:", data);
+            } else {
+                // Handle API errors
+                M.toast({
+                    html: `Error: ${data.detail || 'Prediction failed'}`, 
+                    classes: 'red',
+                    displayLength: 4000
+                });
+                
+                $("#dr-prediction").text("Error");
+                $("#nodr-prediction").text("Error");
+            }
+        } catch (error) {
+            console.error('Network error:', error);
+            M.toast({
+                html: '❌ Network error. Please check if the backend server is running.', 
+                classes: 'red',
+                displayLength: 4000
+            });
+            
+            $("#dr-prediction").text("Error");
+            $("#nodr-prediction").text("Error");
+        } finally {
+            // Reset button state
+            $button.prop('disabled', false).text('Predict');
+        }
     });
-
-    $(document).ready(function(){
-        $('.parallax').parallax();
-        $('.collapsible').collapsible();
-    });
+    
+    // Disable predict button initially
+    $("#predict-button").prop('disabled', true);
+});
 </script>
 </body>
 </html>
